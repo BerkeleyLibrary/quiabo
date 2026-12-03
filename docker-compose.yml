@@ -14,6 +14,7 @@ x-quiabo-common:
     QUIABO_CELERY__task_ignore_result: ${QUIABO_CELERY__task_ignore_result:-false}
     QUIABO_CACHE_TYPE: ${QUIABO_CACHE_TYPE:-RedisCache}
     QUIABO_CACHE_REDIS_URL: ${QUIABO_CACHE_REDIS_URL:-redis://redis:6379/1}
+    QUIABO_OCR_THROUGHPUT_BYTES_PER_SECOND: ${QUIABO_OCR_THROUGHPUT_BYTES_PER_SECOND:-500000}
 
 services:
   db:

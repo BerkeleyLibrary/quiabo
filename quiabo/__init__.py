@@ -22,6 +22,7 @@ def create_app() -> Flask:
     flask_app.config.update(
         OCR_MAX_RETRIES=3,
         OCR_RETRY_BACKOFF=30,
+        OCR_THROUGHPUT_BYTES_PER_SECOND=500_000,
     )
 
     flask_app.config.from_prefixed_env(prefix="QUIABO")

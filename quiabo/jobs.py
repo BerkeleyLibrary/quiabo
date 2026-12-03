@@ -7,6 +7,7 @@ from pathlib import Path
 from celery.result import AsyncResult
 from flask import Blueprint, current_app, request
 
+from quiabo.estimation import calculate_job_size, estimate_completion_at
 from quiabo.tasks import run_tesseract_job, validate_language_input
 
 bp = Blueprint("jobs", __name__, url_prefix="/jobs")
@@ -35,16 +36,27 @@ def create_job():
         if not filelist.is_file():
             raise FileNotFoundError(f"{filelist} does not exist or is not a file")
 
+        job_size = calculate_job_size(filelist)
+
     except (ValueError, FileNotFoundError) as error:
         return _error_response(error, 422)
+    except OSError as error:
+        return _error_response(error, 500)
 
     try:
+        throughput = current_app.config["OCR_THROUGHPUT_BYTES_PER_SECOND"]
+        submitted_at = datetime.now(timezone.utc)
+
+        estimated_completion_at = estimate_completion_at(
+            job_size,
+            throughput,
+            submitted_at,
+        )
+
         celery_result = run_tesseract_job.apply_async(
             args=[job["filelist"], job["languages"]],
             kwargs={"correlation_id": job.get("correlation_id")},
-            headers={
-                "submitted_at": datetime.now(timezone.utc).isoformat(),
-            },
+            headers={"submitted_at": submitted_at.isoformat()},
         )
     except Exception as error:  # pylint: disable=broad-exception-caught
         return _error_response(error, 500)
@@ -53,6 +65,7 @@ def create_job():
         "job_id": celery_result.id,
         "status": "PENDING",
         "job_status": f"/jobs/{celery_result.id}",
+        "estimated_completion_at": estimated_completion_at.isoformat(),
     }, 202
 
 
