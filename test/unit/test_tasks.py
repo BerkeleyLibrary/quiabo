@@ -9,8 +9,14 @@ from quiabo import app
 
 import pytest
 
-from pytesseract.pytesseract import TesseractError
+from pytesseract.pytesseract import TesseractError, TesseractNotFoundError
 from quiabo.tasks import is_retryable_error, run_tesseract_job
+
+
+@pytest.fixture(autouse=True)
+def mock_worker_languages(monkeypatch):
+    """Provide a default worker language inventory independent of the host."""
+    monkeypatch.setattr("quiabo.tasks.get_languages", Mock(return_value=["eng", "spa"]))
 
 @pytest.mark.parametrize(
     "error",
@@ -208,9 +214,14 @@ def test_run_tesseract_job_uses_configured_retry_settings(monkeypatch, tmp_path)
     )
 
 
-def test_run_tesseract_job_updates_state_and_returns_digest(monkeypatch, tmp_path, caplog):
+@pytest.mark.parametrize("installed", [["eng", "spa"], ["spa"]])
+def test_run_tesseract_job_updates_state_and_returns_digest(
+    monkeypatch, tmp_path, caplog, installed
+):
     """Verify that the task runs Tesseract and returns the PDF digest."""
     caplog.set_level("INFO", logger="quiabo.tasks")
+    discover = Mock(return_value=installed)
+    monkeypatch.setattr("quiabo.tasks.get_languages", discover)
 
     images_dir = tmp_path / "999mmsid_like_name"
     images_dir.mkdir()
@@ -229,12 +240,13 @@ def test_run_tesseract_job_updates_state_and_returns_digest(monkeypatch, tmp_pat
     monkeypatch.setattr(run_tesseract_job, "update_state", update_state)
     monkeypatch.setattr("quiabo.tasks.run_tesseract", run)
 
-    result = run_tesseract_job.run(
-        str(filelist),
-        ["eng", "spa"],
-        correlation_id="mokelumne-test-123",
-    )
+    result = run_tesseract_job.apply(
+        args=(str(filelist), ["eng", "spa"]),
+        kwargs={"correlation_id": "mokelumne-test-123"},
+        task_id="ocr-job",
+    ).get()
 
+    discover.assert_called_once_with()
     update_state.assert_called_once_with(
         state="STARTED",
         meta={
@@ -252,15 +264,23 @@ def test_run_tesseract_job_updates_state_and_returns_digest(monkeypatch, tmp_pat
         "output_path": f"{output}.pdf",
         "sha256": hashlib.sha256(pdf_contents).hexdigest(),
     }
-    completion_records = [
-        record
-        for record in caplog.records
-        if getattr(record, "event", None) == "ocr_job_finished"
+    warnings = [
+        record for record in caplog.records
+        if record.name == "quiabo.tasks" and record.levelname == "WARNING"
     ]
-
-    assert len(completion_records) == 1
-
-    record = completion_records[0]
+    if installed == ["spa"]:
+        assert len(warnings) == 1
+        assert warnings[0].getMessage() == (
+            "Some requested Tesseract languages are not installed: ['eng']"
+        )
+        assert warnings[0].job_id == "ocr-job"
+        assert warnings[0].correlation_id == "mokelumne-test-123"
+    else:
+        assert warnings == []
+    [record] = [
+        entry for entry in caplog.records
+        if getattr(entry, "event", None) == "ocr_job_finished"
+    ]
 
     assert record.levelname == "INFO"
     assert record.correlation_id == "mokelumne-test-123"
@@ -321,16 +341,71 @@ def test_run_tesseract_job_fails_when_no_pdf_written(monkeypatch, tmp_path, capl
 
 
 def test_run_tesseract_job_fails_when_language_unavailable(monkeypatch, tmp_path):
-    """Verify that the task fails when Tesseract cannot load a language."""
+    """Verify that a listed language can still fail to load during OCR."""
     filelist = tmp_path / "files.txt"
     filelist.write_text("image1.tif\nimage2.tif\n", encoding="utf-8")
     error = TesseractError(1, "Failed loading language 'swe'")
     run = Mock(side_effect=error)
 
     monkeypatch.setattr("quiabo.tasks.run_tesseract", run)
+    monkeypatch.setattr("quiabo.tasks.get_languages", Mock(return_value=["swe"]))
 
     with pytest.raises(RuntimeError, match="Failed loading language 'swe'"):
         run_tesseract_job.run(str(filelist), ["swe"])
+    run.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("discovery_error", "message"),
+    [
+        (None, "No requested Tesseract languages are installed: ['swe', 'deu']"),
+        (TesseractNotFoundError(), "Unable to discover Tesseract languages"),
+    ],
+)
+def test_run_tesseract_job_fails_before_ocr(
+    monkeypatch, tmp_path, caplog, discovery_error, message
+):
+    """Verify language validation failures surface as permanent task failures."""
+    caplog.set_level("INFO", logger="quiabo.tasks")
+    filelist = tmp_path / "files.txt"
+    filelist.write_text("image1.tif\n", encoding="utf-8")
+    monkeypatch.setattr(
+        "quiabo.tasks.get_languages", Mock(return_value=["eng"], side_effect=discovery_error)
+    )
+    run = Mock()
+    update_state = Mock()
+    retry = Mock()
+    monkeypatch.setattr("quiabo.tasks.run_tesseract", run)
+    monkeypatch.setattr(run_tesseract_job, "update_state", update_state)
+    monkeypatch.setattr(run_tesseract_job, "retry", retry)
+
+    result = run_tesseract_job.apply(
+        args=(str(filelist), ["swe", "deu"]),
+        kwargs={"correlation_id": "ocr-request"},
+        task_id="ocr-job",
+        throw=False,
+    )
+
+    assert result.state == "FAILURE"
+    assert message in str(result.result)
+    run.assert_not_called()
+    update_state.assert_not_called()
+    retry.assert_not_called()
+    errors = [
+        record for record in caplog.records
+        if record.name == "quiabo.tasks" and record.levelname == "ERROR"
+    ]
+    assert len(errors) == 1
+    assert message in errors[0].getMessage()
+    assert errors[0].job_id == "ocr-job"
+    assert errors[0].correlation_id == "ocr-request"
+    completion = [
+        record for record in caplog.records
+        if getattr(record, "event", None) == "ocr_job_finished"
+    ]
+    assert len(completion) == 1
+    assert completion[0].status == "failure"
+    assert completion[0].tesseract_seconds is None
 
 
 def test_run_tesseract_job_logs_correlation_id(monkeypatch, tmp_path, caplog):

@@ -89,6 +89,16 @@ Use `GET /languages?refresh=true` to retrieve a fresh list from a worker and
 update the cache. A cache miss or refresh waits up to 30 seconds for the worker
 result.
 
+For each `POST /jobs` request, the worker assigned to the job checks its own
+Tesseract installation for the requested `languages` before running OCR.
+
+- If all requested languages are installed, OCR proceeds normally.
+- If only some are installed, the worker logs a `WARNING` listing the missing
+  codes and passes the full list to Tesseract. Tesseract can report missing or
+  invalid codes and continue OCR with the requested language packs it can load.
+- If none are installed, the worker logs an `ERROR` and fails the task without
+  running OCR. `GET /jobs/<job_id>` reports `FAILURE` and the reason in `result`.
+
 OCR jobs retry transient errors using exponential backoff. By default, jobs are retried up to three times, with delays of 30, 60, and 120 seconds. Permanent errors, such as permission failures or invalid input, are not retried.
 
 ## Performance Logging

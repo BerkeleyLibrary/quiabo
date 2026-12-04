@@ -7,7 +7,7 @@ import time
 from datetime import datetime, timezone
 from flask import current_app
 from pathlib import Path
-from typing import cast
+from typing import List, Optional, cast
 
 from celery import shared_task
 from celery.utils.log import get_task_logger
@@ -56,6 +56,35 @@ def is_retryable_error(error: Exception) -> bool:
         errno.EAGAIN,
         errno.ETIMEDOUT,
     }
+
+
+def validate_languages(
+    languages: List[str], job_id: Optional[str], correlation_id: Optional[str]
+) -> None:
+    """Warn about missing language packs and fail if none are installed.
+
+    :param languages: Requested Tesseract language codes.
+    :type languages: List[str]
+    :param job_id: Celery job ID for logging.
+    :type job_id: Optional[str]
+    :param correlation_id: Request correlation ID for logging.
+    :type correlation_id: Optional[str]
+    """
+    try:
+        installed = set(get_languages())
+    except (TesseractNotFoundError, TesseractError) as error:
+        raise LanguageDiscoveryError(f"Unable to discover Tesseract languages: {error}") from error
+
+    missing = [language for language in languages if language not in installed]
+    if len(missing) == len(languages):
+        raise RuntimeError(f"No requested Tesseract languages are installed: {languages!r}")
+
+    if missing:
+        logger.warning(
+            "Some requested Tesseract languages are not installed: %r",
+            missing,
+            extra={"job_id": job_id, "correlation_id": correlation_id},
+        )
 
 
 @shared_task(bind=True)
@@ -108,6 +137,7 @@ def run_tesseract_job(
             raise ValueError(f"File list {filelist} is empty.")
 
         validation_complete = True
+        validate_languages(languages, self.request.id, correlation_id)
 
         # output_parent will be something like '/path/to/derivatives/{images_dir_name}'
         # output, or base name of the pdf, will look like '/path/to/derivatives/C124862721/C124862721'
