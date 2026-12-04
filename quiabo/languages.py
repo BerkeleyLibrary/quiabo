@@ -16,15 +16,14 @@ bp = Blueprint("languages", __name__, url_prefix="/languages")
 def languages() -> tuple[dict[str, str], int] | dict[str, list[str]]:
     """Return cached languages, asking a worker when absent or refreshed.
 
-    Set the ``refresh`` query parameter to ``true`` to invalidate the cached
-    list and retrieve the installed languages from a worker.
+    Set the ``refresh`` query parameter to ``true`` to retrieve a fresh list
+    from a worker, which updates the cache when the task completes.
 
     :return: A language list, or an error message with an HTTP status code.
     :rtype: tuple[dict[str, str], int] | dict[str, list[str]]
     """
     try:
         if request.args.get("refresh", "").lower() == "true":
-            cache.delete(LANGUAGES_CACHE_KEY)
             installed = None
         else:
             installed = cache.get(LANGUAGES_CACHE_KEY)

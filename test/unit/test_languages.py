@@ -81,10 +81,8 @@ def test_languages_cache_miss(client, monkeypatch):
 
 
 def test_languages_refresh(client, monkeypatch):
-    """Refresh invalidates the shared value and asks a worker."""
-    delete = Mock()
+    """Refresh asks a worker while leaving the existing value available."""
     read = Mock()
-    monkeypatch.setattr(languages.cache, "delete", delete)
     monkeypatch.setattr(languages.cache, "get", read)
     result = Mock()
     result.get.return_value = ["spa"]
@@ -97,7 +95,6 @@ def test_languages_refresh(client, monkeypatch):
 
     assert response.status_code == 200
     assert response.json == {"languages": ["spa"]}
-    delete.assert_called_once_with(LANGUAGES_CACHE_KEY)
     read.assert_not_called()
 
 

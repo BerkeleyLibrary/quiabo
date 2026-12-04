@@ -71,8 +71,8 @@ docker compose exec app python -m mypy --explicit-package-bases quiabo test
 prefix. Celery configuration is set using the same method. The following environment variables are supported. The Celery broker and result
 backend settings are required; OCR retry settings are optional. Docker Compose
 configures Redis database 1 as the shared cache for the app and worker. Without
-cache configuration, Flask-Caching uses `NullCache` and each request discovers
-the languages again.
+cache configuration, Flask-Caching uses `NullCache` and each request to the
+`/languages` endpoint re-discovers installed languages.
 
 | Environment variable | Purpose | Example |
 | -------------------- | ------- | ------- |
@@ -85,8 +85,9 @@ the languages again.
 
 `GET /languages` returns the language codes installed on the Tesseract worker as
 `{"languages": ["eng", "osd"]}`. When configured, the result is cached without expiry.
-Use `GET /languages?refresh=true` to discard it and retrieve a fresh list from a
-worker. A cache miss or refresh waits up to 30 seconds for the worker result.
+Use `GET /languages?refresh=true` to retrieve a fresh list from a worker and
+update the cache. A cache miss or refresh waits up to 30 seconds for the worker
+result.
 
 OCR jobs retry transient errors using exponential backoff. By default, jobs are retried up to three times, with delays of 30, 60, and 120 seconds. Permanent errors, such as permission failures or invalid input, are not retried.
 
