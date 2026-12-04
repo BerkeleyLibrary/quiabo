@@ -214,7 +214,13 @@ def test_run_tesseract_job_uses_configured_retry_settings(monkeypatch, tmp_path)
     )
 
 
-@pytest.mark.parametrize("installed", [["eng", "spa"], ["spa"]])
+@pytest.mark.parametrize(
+    "installed",
+    [
+        pytest.param(["eng", "spa"], id="all-requested-languages-installed"),
+        pytest.param(["spa"], id="some-requested-languages-installed"),
+    ],
+)
 def test_run_tesseract_job_updates_state_and_returns_digest(
     monkeypatch, tmp_path, caplog, installed
 ):
@@ -358,8 +364,16 @@ def test_run_tesseract_job_fails_when_language_unavailable(monkeypatch, tmp_path
 @pytest.mark.parametrize(
     ("discovery_error", "message"),
     [
-        (None, "No requested Tesseract languages are installed: ['swe', 'deu']"),
-        (TesseractNotFoundError(), "Unable to discover Tesseract languages"),
+        pytest.param(
+            None,
+            "No requested Tesseract languages are installed: ['swe', 'deu']",
+            id="no-requested-languages-installed",
+        ),
+        pytest.param(
+            TesseractNotFoundError(),
+            "Unable to discover Tesseract languages",
+            id="tesseract-not-found",
+        ),
     ],
 )
 def test_run_tesseract_job_fails_before_ocr(
@@ -406,6 +420,34 @@ def test_run_tesseract_job_fails_before_ocr(
     assert len(completion) == 1
     assert completion[0].status == "failure"
     assert completion[0].tesseract_seconds is None
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        pytest.param("fra+deu", id="combined-codes"),
+        pytest.param("", id="empty-string"),
+        pytest.param(" ", id="whitespace-only"),
+        pytest.param(None, id="json-null"),
+    ],
+)
+def test_run_tesseract_job_rejects_invalid_language_entry(monkeypatch, tmp_path, entry):
+    """Reject malformed input on the worker before discovery or OCR."""
+    filelist = tmp_path / "files.txt"
+    filelist.write_text("image1.tif\n", encoding="utf-8")
+    discover = Mock()
+    run = Mock()
+    monkeypatch.setattr("quiabo.tasks.get_languages", discover)
+    monkeypatch.setattr("quiabo.tasks.run_tesseract", run)
+
+    result = run_tesseract_job.apply(
+        args=(str(filelist), ["eng", entry]), throw=False
+    )
+
+    assert result.state == "FAILURE"
+    assert "languages entries must" in str(result.result)
+    discover.assert_not_called()
+    run.assert_not_called()
 
 
 def test_run_tesseract_job_logs_correlation_id(monkeypatch, tmp_path, caplog):

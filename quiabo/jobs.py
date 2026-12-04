@@ -7,7 +7,7 @@ from pathlib import Path
 from celery.result import AsyncResult
 from flask import Blueprint, current_app, request
 
-from quiabo.tasks import run_tesseract_job
+from quiabo.tasks import run_tesseract_job, validate_language_input
 
 bp = Blueprint("jobs", __name__, url_prefix="/jobs")
 
@@ -28,17 +28,7 @@ def create_job():
             if field not in job:
                 raise ValueError(f"{field} is required")
 
-        if not isinstance(job["languages"], list):
-            raise ValueError("languages must be a list")
-
-        if not job["languages"]:
-            raise ValueError("languages must not be empty")
-
-        if any(
-            isinstance(language, str) and "+" in language
-            for language in job["languages"]
-        ):
-            raise ValueError("languages entries must not contain '+'")
+        validate_language_input(job["languages"])
 
         filelist = Path(job["filelist"])
 

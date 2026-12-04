@@ -58,18 +58,42 @@ def is_retryable_error(error: Exception) -> bool:
     }
 
 
-def validate_languages(
-    languages: List[str], job_id: Optional[str], correlation_id: Optional[str]
-) -> None:
-    """Warn about missing language packs and fail if none are installed.
+def validate_language_input(languages: object) -> None:
+    """Check the format of an OCR job's language list.
+
+    The API and worker use this check to require a nonempty list of nonblank
+    strings, each without a '+' separator. The check needs no Tesseract
+    installation.
+
+    :param languages: Requested Tesseract language codes.
+    :type languages: object
+    """
+    if not isinstance(languages, list):
+        raise ValueError("languages must be a list")
+    if not languages:
+        raise ValueError("languages must not be empty")
+
+    for language in languages:
+        if not isinstance(language, str) or not language.strip():
+            raise ValueError("languages entries must be nonempty strings")
+        if "+" in language:
+            raise ValueError("languages entries must not contain '+'")
+
+
+def validate_languages(languages: List[str], **extra: Optional[str]) -> None:
+    """Check the requested languages against the OCR worker's installed packs.
+
+    Apply validate_language_input() before querying the worker's local
+    Tesseract installation. Warn if some requested packs are missing and
+    raise an error if none are installed.
 
     :param languages: Requested Tesseract language codes.
     :type languages: List[str]
-    :param job_id: Celery job ID for logging.
-    :type job_id: Optional[str]
-    :param correlation_id: Request correlation ID for logging.
-    :type correlation_id: Optional[str]
+    :param **extra: Extra fields for the warning log record.
+    :type **extra: Optional[str]
     """
+    validate_language_input(languages)
+
     try:
         installed = set(get_languages())
     except (TesseractNotFoundError, TesseractError) as error:
@@ -83,7 +107,7 @@ def validate_languages(
         logger.warning(
             "Some requested Tesseract languages are not installed: %r",
             missing,
-            extra={"job_id": job_id, "correlation_id": correlation_id},
+            extra=extra,
         )
 
 
@@ -137,7 +161,9 @@ def run_tesseract_job(
             raise ValueError(f"File list {filelist} is empty.")
 
         validation_complete = True
-        validate_languages(languages, self.request.id, correlation_id)
+        validate_languages(
+            languages, job_id=self.request.id, correlation_id=correlation_id
+        )
 
         # output_parent will be something like '/path/to/derivatives/{images_dir_name}'
         # output, or base name of the pdf, will look like '/path/to/derivatives/C124862721/C124862721'

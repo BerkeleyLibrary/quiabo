@@ -94,8 +94,8 @@ update the cache. A cache miss or refresh waits up to 30 seconds for the worker
 result.
 
 Send `languages` to `POST /jobs` as a JSON array with one Tesseract language
-code per entry, for example `["eng", "fra"]`. An entry containing `+`, such
-as `"eng+fra"`, returns HTTP 422 before the job is queued.
+code per entry, for example `["eng", "fra"]`. Blank entries, non-string entries,
+and entries containing `+` return HTTP 422 before the job is queued.
 
 The worker assigned to the job checks its own Tesseract installation for the
 requested languages before running OCR.
