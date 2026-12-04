@@ -4,6 +4,8 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import pytest
+
 
 def test_create_job(client, tmp_path, monkeypatch):
     """POST /jobs returns an accepted response with a submission timestamp."""
@@ -160,6 +162,43 @@ def test_create_job_requires_languages_list(client, tmp_path):
     assert response.json["status"] == "ERROR"
     assert "languages must be a list" in response.json["result"]
     assert "traceback" in response.json
+
+
+@pytest.mark.parametrize(
+    ("entry", "message"),
+    [
+        pytest.param(
+            "fra+deu", "languages entries must not contain '+'", id="combined-codes"
+        ),
+        pytest.param(
+            "", "languages entries must be nonempty strings", id="empty-string"
+        ),
+        pytest.param(
+            " ", "languages entries must be nonempty strings", id="whitespace-only"
+        ),
+        pytest.param(
+            None, "languages entries must be nonempty strings", id="json-null"
+        ),
+    ],
+)
+def test_create_job_rejects_invalid_language_entry(
+    client, tmp_path, monkeypatch, entry, message
+):
+    """Reject a malformed language entry before queueing the job."""
+    filelist = tmp_path / "filelist.txt"
+    filelist.touch()
+    apply_async = Mock()
+    monkeypatch.setattr("quiabo.jobs.run_tesseract_job.apply_async", apply_async)
+
+    response = client.post(
+        "/jobs",
+        json={"filelist": str(filelist), "languages": ["eng", entry]},
+    )
+
+    assert response.status_code == 422
+    assert response.json["status"] == "ERROR"
+    assert response.json["result"] == message
+    apply_async.assert_not_called()
 
 
 def test_create_job_returns_500_when_queue_fails(client, tmp_path, monkeypatch):
