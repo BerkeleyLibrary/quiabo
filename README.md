@@ -69,7 +69,10 @@ docker compose exec app python -m mypy --explicit-package-bases quiabo test
 `quiabo`'s configuration is handled by environment variables using Flask's
 [`from_prefixed_env()`](https://flask.palletsprojects.com/en/stable/config/#configuring-from-environment-variables) method, using `QUIABO` as the
 prefix. Celery configuration is set using the same method. The following environment variables are supported. The Celery broker and result
-backend settings are required; OCR retry settings are optional.
+backend settings are required; OCR retry settings are optional. Docker Compose
+configures Redis database 1 as the shared cache for the app and worker. Without
+cache configuration, Flask-Caching uses `NullCache` and each request to the
+`/languages` endpoint re-discovers installed languages.
 
 | Environment variable | Purpose | Example |
 | -------------------- | ------- | ------- |
@@ -77,6 +80,14 @@ backend settings are required; OCR retry settings are optional.
 | `QUIABO_CELERY__result_backend` | SQLAlchemy connection URL for the Celery result backend (e.g. Postgres) | `db+postgresql://postgres:postgres@db:5432/quiabo` |
 | `QUIABO_OCR_MAX_RETRIES` | Maximum number of retries per OCR job (default: `3`) | `5` |
 | `QUIABO_OCR_RETRY_BACKOFF` | Initial retry delay in seconds (default: `30`) | `60` |
+| `QUIABO_CACHE_TYPE` | Flask-Caching backend | `RedisCache` |
+| `QUIABO_CACHE_REDIS_URL` | Shared Redis cache URL for app and workers | `redis://redis:6379/1` |
+
+`GET /languages` returns the language codes installed on the Tesseract worker as
+`{"languages": ["eng", "osd"]}`. When configured, the result is cached without expiry.
+Use `GET /languages?refresh=true` to retrieve a fresh list from a worker and
+update the cache. A cache miss or refresh waits up to 30 seconds for the worker
+result.
 
 OCR jobs retry transient errors using exponential backoff. By default, jobs are retried up to three times, with delays of 30, 60, and 120 seconds. Permanent errors, such as permission failures or invalid input, are not retried.
 
