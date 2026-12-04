@@ -34,6 +34,12 @@ def create_job():
         if not job["languages"]:
             raise ValueError("languages must not be empty")
 
+        if any(
+            isinstance(language, str) and "+" in language
+            for language in job["languages"]
+        ):
+            raise ValueError("languages entries must not contain '+'")
+
         filelist = Path(job["filelist"])
 
         if not filelist.is_file():

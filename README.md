@@ -83,14 +83,22 @@ cache configuration, Flask-Caching uses `NullCache` and each request to the
 | `QUIABO_CACHE_TYPE` | Flask-Caching backend | `RedisCache` |
 | `QUIABO_CACHE_REDIS_URL` | Shared Redis cache URL for app and workers | `redis://redis:6379/1` |
 
+OCR jobs retry transient errors using exponential backoff. By default, jobs are retried up to three times, with delays of 30, 60, and 120 seconds. Permanent errors, such as permission failures or invalid input, are not retried.
+
+## Tesseract Language Support
+
 `GET /languages` returns the language codes installed on the Tesseract worker as
 `{"languages": ["eng", "osd"]}`. When configured, the result is cached without expiry.
 Use `GET /languages?refresh=true` to retrieve a fresh list from a worker and
 update the cache. A cache miss or refresh waits up to 30 seconds for the worker
 result.
 
-For each `POST /jobs` request, the worker assigned to the job checks its own
-Tesseract installation for the requested `languages` before running OCR.
+Send `languages` to `POST /jobs` as a JSON array with one Tesseract language
+code per entry, for example `["eng", "fra"]`. An entry containing `+`, such
+as `"eng+fra"`, returns HTTP 422 before the job is queued.
+
+The worker assigned to the job checks its own Tesseract installation for the
+requested languages before running OCR.
 
 - If all requested languages are installed, OCR proceeds normally.
 - If only some are installed, the worker logs a `WARNING` listing the missing
@@ -98,8 +106,6 @@ Tesseract installation for the requested `languages` before running OCR.
   invalid codes and continue OCR with the requested language packs it can load.
 - If none are installed, the worker logs an `ERROR` and fails the task without
   running OCR. `GET /jobs/<job_id>` reports `FAILURE` and the reason in `result`.
-
-OCR jobs retry transient errors using exponential backoff. By default, jobs are retried up to three times, with delays of 30, 60, and 120 seconds. Permanent errors, such as permission failures or invalid input, are not retried.
 
 ## Performance Logging
 
