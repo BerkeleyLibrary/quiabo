@@ -7,15 +7,33 @@ import time
 from datetime import datetime, timezone
 from flask import current_app
 from pathlib import Path
+from typing import cast
 
 from celery import shared_task
 from celery.utils.log import get_task_logger
 
 # directly imports run_tesseract which is not explicitly exported by the pytesseract package
 # The two exported functions we could use force a tmp file to be created and then deleted.
-from pytesseract.pytesseract import run_tesseract
+from pytesseract.pytesseract import get_languages, run_tesseract
+
+from quiabo.cache import LANGUAGES_CACHE_KEY, cache
 
 logger = get_task_logger(__name__)
+
+
+@shared_task
+def get_installed_tesseract_languages() -> list[str]:
+    """Discover language packs on a worker and update the shared cache.
+
+    See https://tesseract-ocr.github.io/tessdoc/Data-Files-in-different-versions.html
+    for Tesseract language codes.
+
+    :return: The installed Tesseract language codes.
+    :rtype: list[str]
+    """
+    languages = cast(list[str], get_languages())
+    cache.set(LANGUAGES_CACHE_KEY, languages, timeout=0)
+    return languages
 
 
 def is_retryable_error(error: Exception) -> bool:

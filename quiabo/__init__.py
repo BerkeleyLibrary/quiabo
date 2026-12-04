@@ -3,7 +3,8 @@
 from flask import Flask
 from flask.logging import default_handler
 
-from quiabo import health, jobs, root
+from quiabo import health, jobs, languages, root
+from quiabo.cache import cache
 from quiabo.celery import celery_init_app
 from quiabo.logging import JsonFormatter
 
@@ -24,10 +25,12 @@ def create_app() -> Flask:
     )
 
     flask_app.config.from_prefixed_env(prefix="QUIABO")
+    cache.init_app(flask_app)
 
     flask_app.register_blueprint(root.bp)
     flask_app.register_blueprint(health.bp)
     flask_app.register_blueprint(jobs.bp)
+    flask_app.register_blueprint(languages.bp)
 
     return flask_app
 

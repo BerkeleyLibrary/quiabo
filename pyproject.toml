@@ -9,6 +9,7 @@ version = "0.1.1"
 dependencies = [
     "celery",
     "flask",
+    "flask-caching",
     "flower",
     "gunicorn",
     "psycopg[c]",
