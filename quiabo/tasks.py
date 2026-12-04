@@ -11,14 +11,24 @@ from typing import cast
 
 from celery import shared_task
 from celery.utils.log import get_task_logger
+from redis.exceptions import RedisError
 
 # directly imports run_tesseract which is not explicitly exported by the pytesseract package
 # The two exported functions we could use force a tmp file to be created and then deleted.
-from pytesseract.pytesseract import get_languages, run_tesseract
+from pytesseract.pytesseract import (
+    TesseractError,
+    TesseractNotFoundError,
+    get_languages,
+    run_tesseract,
+)
 
 from quiabo.cache import LANGUAGES_CACHE_KEY, cache
 
 logger = get_task_logger(__name__)
+
+
+class LanguageDiscoveryError(RuntimeError):
+    """An expected failure while discovering or caching worker languages."""
 
 
 @shared_task
@@ -31,8 +41,12 @@ def get_installed_tesseract_languages() -> list[str]:
     :return: The installed Tesseract language codes.
     :rtype: list[str]
     """
-    languages = cast(list[str], get_languages())
-    cache.set(LANGUAGES_CACHE_KEY, languages, timeout=0)
+    try:
+        languages = cast(list[str], get_languages())
+        cache.set(LANGUAGES_CACHE_KEY, languages, timeout=0)
+    except (TesseractNotFoundError, TesseractError, RedisError) as error:
+        logger.error("Unable to discover Tesseract languages: %s", error)
+        raise LanguageDiscoveryError(str(error)) from None
     return languages
 
 

@@ -2,7 +2,10 @@
 
 from unittest.mock import Mock
 
+import pytest
 from celery.exceptions import TimeoutError as CeleryTimeoutError
+from kombu.exceptions import OperationalError
+from redis.exceptions import RedisError
 
 from quiabo.cache import LANGUAGES_CACHE_KEY
 from quiabo import languages, tasks
@@ -18,6 +21,34 @@ def test_discovery_task_updates_shared_cache(monkeypatch):
     assert tasks.get_installed_tesseract_languages.run() == ["eng", "osd"]
     discover.assert_called_once_with()
     cache_set.assert_called_once_with(LANGUAGES_CACHE_KEY, ["eng", "osd"], timeout=0)
+
+
+def test_discovery_task_logs_tesseract_failure(monkeypatch, caplog):
+    """The worker logs an expected discovery error before raising its own type."""
+    monkeypatch.setattr(
+        tasks, "get_languages", Mock(side_effect=tasks.TesseractNotFoundError())
+    )
+
+    with pytest.raises(tasks.LanguageDiscoveryError):
+        tasks.get_installed_tesseract_languages.run()
+
+    assert "Unable to discover Tesseract languages" in caplog.text
+
+
+def test_discovery_task_logs_cache_failure(monkeypatch, caplog):
+    """The worker logs a cache error and raises its own failure type."""
+    monkeypatch.setattr(tasks, "get_languages", Mock(return_value=["eng"]))
+    monkeypatch.setattr(
+        tasks.cache,
+        "set",
+        Mock(side_effect=RedisError("cache unavailable")),
+    )
+
+    with pytest.raises(tasks.LanguageDiscoveryError) as raised:
+        tasks.get_installed_tesseract_languages.run()
+
+    assert "cache unavailable" in caplog.text
+    assert str(raised.value) == "cache unavailable"
 
 
 def test_languages_cache_hit(client, monkeypatch):
@@ -70,11 +101,11 @@ def test_languages_refresh(client, monkeypatch):
     read.assert_not_called()
 
 
-def test_languages_timeout(client, monkeypatch):
+def test_languages_timeout(client, monkeypatch, caplog):
     """A worker timeout is reported to the caller."""
     monkeypatch.setattr(languages.cache, "get", Mock(return_value=None))
     result = Mock()
-    result.get.side_effect = CeleryTimeoutError()
+    result.get.side_effect = CeleryTimeoutError("worker deadline exceeded")
     monkeypatch.setattr(
         languages.get_installed_tesseract_languages,
         "apply_async", Mock(return_value=result)
@@ -84,13 +115,14 @@ def test_languages_timeout(client, monkeypatch):
 
     assert response.status_code == 504
     assert "error" in response.json
+    assert "worker deadline exceeded" in caplog.text
 
 
-def test_languages_worker_failure(client, monkeypatch):
+def test_languages_worker_failure(client, monkeypatch, caplog):
     """A worker failure is reported without exposing its details."""
     monkeypatch.setattr(languages.cache, "get", Mock(return_value=None))
     result = Mock()
-    result.get.side_effect = RuntimeError("private worker detail")
+    result.get.side_effect = tasks.LanguageDiscoveryError("language pack unavailable")
     monkeypatch.setattr(
         languages.get_installed_tesseract_languages,
         "apply_async", Mock(return_value=result)
@@ -99,4 +131,27 @@ def test_languages_worker_failure(client, monkeypatch):
     response = client.get("/languages")
 
     assert response.status_code == 503
-    assert "private worker detail" not in response.get_data(as_text=True)
+    assert "language pack unavailable" not in response.get_data(as_text=True)
+    assert "language pack unavailable" in caplog.text
+
+
+def test_languages_broker_failure(client, monkeypatch, caplog):
+    """Broker errors return a generic response and log their message."""
+    monkeypatch.setattr(languages.cache, "get", Mock(return_value=None))
+    monkeypatch.setattr(
+        languages.get_installed_tesseract_languages,
+        "apply_async", Mock(side_effect=OperationalError("broker unavailable"))
+    )
+
+    response = client.get("/languages")
+
+    assert response.status_code == 503
+    assert "broker unavailable" in caplog.text
+
+
+def test_languages_unexpected_failure_propagates(client, monkeypatch):
+    """Unexpected programming errors are not hidden as service failures."""
+    monkeypatch.setattr(languages.cache, "get", Mock(side_effect=RuntimeError("bug")))
+
+    with pytest.raises(RuntimeError, match="bug"):
+        client.get("/languages")
