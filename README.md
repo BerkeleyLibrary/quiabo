@@ -105,7 +105,7 @@ requested languages before running OCR.
   codes and passes the full list to Tesseract. Tesseract can report missing or
   invalid codes and continue OCR with the requested language packs it can load.
 - If none are installed, the worker logs an `ERROR` and fails the task without
-  running OCR. `GET /jobs/<job_id>` reports `FAILURE` and the reason in `result`.
+  running OCR. `GET /jobs/<job_id>` reports `FAILURE` with the reason in `result`.
 
 ## Performance Logging
 

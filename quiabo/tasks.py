@@ -67,6 +67,7 @@ def validate_language_input(languages: object) -> None:
 
     :param languages: Requested Tesseract language codes.
     :type languages: object
+    :raises ValueError: If the language list is malformed.
     """
     if not isinstance(languages, list):
         raise ValueError("languages must be a list")
@@ -83,14 +84,17 @@ def validate_language_input(languages: object) -> None:
 def validate_languages(languages: List[str], **extra: Optional[str]) -> None:
     """Check the requested languages against the OCR worker's installed packs.
 
-    Apply validate_language_input() before querying the worker's local
-    Tesseract installation. Warn if some requested packs are missing and
-    raise an error if none are installed.
+    This function calls :func:`validate_language_input` before querying
+    the worker's local Tesseract installation. It logs a warning when at
+    least one requested pack is installed and others are missing.
 
     :param languages: Requested Tesseract language codes.
     :type languages: List[str]
     :param **extra: Extra fields for the warning log record.
     :type **extra: Optional[str]
+    :raises ValueError: If the language list is malformed.
+    :raises LanguageDiscoveryError: If Tesseract is unavailable or discovery fails.
+    :raises RuntimeError: If none of the requested packs are installed.
     """
     validate_language_input(languages)
 

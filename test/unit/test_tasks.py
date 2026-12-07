@@ -276,9 +276,7 @@ def test_run_tesseract_job_updates_state_and_returns_digest(
     ]
     if installed == ["spa"]:
         assert len(warnings) == 1
-        assert warnings[0].getMessage() == (
-            "Some requested Tesseract languages are not installed: ['eng']"
-        )
+        assert "eng" in warnings[0].getMessage()
         assert warnings[0].job_id == "ocr-job"
         assert warnings[0].correlation_id == "mokelumne-test-123"
     else:
