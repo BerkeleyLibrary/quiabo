@@ -57,47 +57,48 @@ def test_calculate_job_size_missing_filelist(tmp_path):
         calculate_job_size(tmp_path / "missing.txt")
 
 
-def test_estimate_completion_at():
+@pytest.mark.parametrize(
+    "job_size, throughput, expected_seconds",
+    [
+        pytest.param(10_000_000, 500_000, 20, id="whole-seconds"),
+        pytest.param(750_000, 500_000, 1.5, id="fractional-seconds"),
+        pytest.param(0, 500_000, 0, id="zero-job-size"),
+    ],
+)
+def test_estimate_completion_at(job_size, throughput, expected_seconds):
     """Estimate completion based on job size and throughput."""
     submitted_at = datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc)
 
-    result = estimate_completion_at(
-        10_000_000, 500_000, submitted_at
-    )
+    result = estimate_completion_at(job_size, throughput, submitted_at)
 
-    assert result == submitted_at + timedelta(seconds=20)
+    assert result == submitted_at + timedelta(seconds=expected_seconds)
 
 
-def test_estimate_completion_at_fractional_seconds():
-    """Preserve fractional seconds in the completion estimate."""
+@pytest.mark.parametrize(
+    "job_size, throughput, error_message",
+    [
+        pytest.param(
+            1000, 0,
+            "Throughput must be greater than zero",
+            id="zero-throughput",
+        ),
+        pytest.param(
+            1000, -500_000,
+            "Throughput must be greater than zero",
+            id="negative-throughput",
+        ),
+        pytest.param(
+            -1000, 500_000,
+            "Job size must not be negative",
+            id="negative-job-size",
+        ),
+    ],
+)
+def test_estimate_completion_at_invalid_input(
+    job_size, throughput, error_message
+):
+    """Reject invalid job sizes and throughput values."""
     submitted_at = datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc)
 
-    result = estimate_completion_at(
-        750_000, 500_000, submitted_at
-    )
-
-    assert result == submitted_at + timedelta(seconds=1.5)
-
-
-def test_estimate_completion_at_zero_job_size():
-    """A zero-byte job has no estimated processing duration."""
-    submitted_at = datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc)
-
-    assert estimate_completion_at(0, 500_000, submitted_at) == submitted_at
-
-
-@pytest.mark.parametrize("throughput", [0, -500_000])
-def test_estimate_completion_at_invalid_throughput(throughput):
-    """Throughput must be greater than zero."""
-    submitted_at = datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc)
-
-    with pytest.raises(ValueError, match="Throughput must be greater than zero"):
-        estimate_completion_at(1000, throughput, submitted_at)
-
-
-def test_estimate_completion_at_negative_job_size():
-    """Job size must not be negative."""
-    submitted_at = datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc)
-
-    with pytest.raises(ValueError, match="Job size must not be negative"):
-        estimate_completion_at(-1000, 500_000, submitted_at)
+    with pytest.raises(ValueError, match=error_message):
+        estimate_completion_at(job_size, throughput, submitted_at)
