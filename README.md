@@ -69,7 +69,7 @@ docker compose exec app python -m mypy --explicit-package-bases quiabo test
 `quiabo`'s configuration is handled by environment variables using Flask's
 [`from_prefixed_env()`](https://flask.palletsprojects.com/en/stable/config/#configuring-from-environment-variables) method, using `QUIABO` as the
 prefix. Celery configuration is set using the same method. The following environment variables are supported. The Celery broker and result
-backend settings are required; OCR retry settings are optional. Docker Compose
+backend settings are required; OCR retry and throughput settings are optional. Docker Compose
 configures Redis database 1 as the shared cache for the app and worker. Without
 cache configuration, Flask-Caching uses `NullCache` and each request to the
 `/languages` endpoint re-discovers installed languages.
@@ -80,6 +80,7 @@ cache configuration, Flask-Caching uses `NullCache` and each request to the
 | `QUIABO_CELERY__result_backend` | SQLAlchemy connection URL for the Celery result backend (e.g. Postgres) | `db+postgresql://postgres:postgres@db:5432/quiabo` |
 | `QUIABO_OCR_MAX_RETRIES` | Maximum number of retries per OCR job (default: `3`) | `5` |
 | `QUIABO_OCR_RETRY_BACKOFF` | Initial retry delay in seconds (default: `30`) | `60` |
+| `QUIABO_OCR_THROUGHPUT_BYTES_PER_SECOND` | Estimated OCR processing throughput in bytes per second per worker (default: `500000`) | `100000` |
 | `QUIABO_CACHE_TYPE` | Flask-Caching backend | `RedisCache` |
 | `QUIABO_CACHE_REDIS_URL` | Shared Redis cache URL for app and workers | `redis://redis:6379/1` |
 
@@ -106,6 +107,16 @@ requested languages before running OCR.
   invalid codes and continue OCR with the requested language packs it can load.
 - If none are installed, the worker logs an `ERROR` and fails the task without
   running OCR. `GET /jobs/<job_id>` reports `FAILURE` with the reason in `result`.
+
+## OCR Job Estimation
+
+Successful job submissions (`POST /jobs`) include an `estimated_completion_at` property containing an ISO 8601 UTC timestamp representing the estimated completion time of the OCR job.
+
+The estimated processing duration is calculated by dividing the total size in bytes of the images referenced in the input filelist by the configured OCR throughput.
+
+The estimate assumes that all workers process images at the same rate and does not account for queue wait times. It is an estimate rather than a guaranteed completion time.
+
+The default throughput is 500,000 bytes per second per worker. This value can be adjusted using the `QUIABO_OCR_THROUGHPUT_BYTES_PER_SECOND` environment variable based on observed OCR performance in the deployment environment.
 
 ## Performance Logging
 

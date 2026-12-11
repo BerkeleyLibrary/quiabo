@@ -1,6 +1,6 @@
 """Tests for the jobs endpoints."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -8,7 +8,7 @@ import pytest
 
 
 def test_create_job(client, tmp_path, monkeypatch):
-    """POST /jobs returns an accepted response with a submission timestamp."""
+    """POST /jobs returns an accepted response with an estimated completion time."""
     fake_result = Mock()
     fake_result.id = "12345"
     apply_async = Mock(return_value=fake_result)
@@ -17,8 +17,20 @@ def test_create_job(client, tmp_path, monkeypatch):
         "quiabo.jobs.run_tesseract_job.apply_async", apply_async
     )
 
+    image1 = tmp_path / "image1.tif"
+    image2 = tmp_path / "image2.tif"
+
+    image1.write_bytes(b"a" * 500_000)
+    image2.write_bytes(b"b" * 1_000_000)
+
     filelist = tmp_path / "filelist.txt"
-    filelist.touch()
+    filelist.write_text(f"{image1}\n{image2}\n", encoding="utf-8")
+
+    monkeypatch.setitem(
+        client.application.config,
+        "OCR_THROUGHPUT_BYTES_PER_SECOND",
+        500_000,
+    )
 
     job = {
         "filelist": str(filelist),
@@ -45,10 +57,14 @@ def test_create_job(client, tmp_path, monkeypatch):
     assert submitted_at <= datetime.now(timezone.utc)
 
     assert response.status_code == 202
+
+    expected_completion = submitted_at + timedelta(seconds=3)
+
     assert response.json == {
         "job_id": "12345",
         "status": "PENDING",
         "job_status": "/jobs/12345",
+        "estimated_completion_at": expected_completion.isoformat(),
     }
 
 
@@ -320,3 +336,85 @@ def test_get_failed_job_returns_error(client, monkeypatch):
         "result": "Tesseract failed",
         "traceback": "Traceback: something went horribly wrong",
     }
+
+def test_create_job_requires_existing_images(client, tmp_path, monkeypatch):
+    """POST /jobs rejects file lists referencing missing images."""
+    apply_async = Mock()
+
+    monkeypatch.setattr(
+        "quiabo.jobs.run_tesseract_job.apply_async", apply_async
+    )
+
+    missing_image = tmp_path / "missing.tif"
+
+    filelist = tmp_path / "filelist.txt"
+    filelist.write_text(f"{missing_image}\n", encoding="utf-8")
+
+    response = client.post("/jobs", json={
+        "filelist": str(filelist),
+        "languages": ["eng"],
+    })
+
+    assert response.status_code == 422
+    assert response.json["status"] == "ERROR"
+    assert str(missing_image) in response.json["result"]
+
+    apply_async.assert_not_called()
+
+def test_create_job_invalid_throughput(client, tmp_path, monkeypatch):
+    """POST /jobs fails when OCR throughput is invalid."""
+    apply_async = Mock()
+
+    monkeypatch.setattr(
+        "quiabo.jobs.run_tesseract_job.apply_async", apply_async
+    )
+
+    monkeypatch.setitem(
+        client.application.config,
+        "OCR_THROUGHPUT_BYTES_PER_SECOND",
+        0,
+    )
+
+    image = tmp_path / "image1.tif"
+    image.write_bytes(b"a" * 1000)
+
+    filelist = tmp_path / "filelist.txt"
+    filelist.write_text(f"{image}\n", encoding="utf-8")
+
+    response = client.post("/jobs", json={
+        "filelist": str(filelist),
+        "languages": ["eng"],
+    })
+
+    assert response.status_code == 500
+    assert response.json["status"] == "ERROR"
+    assert "Throughput must be greater than zero" in response.json["result"]
+
+    apply_async.assert_not_called()
+
+def test_create_job_handles_filesystem_error(client, tmp_path, monkeypatch):
+    """POST /jobs handles filesystem errors during job size calculation."""
+    filelist = tmp_path / "filelist.txt"
+    filelist.touch()
+
+    apply_async = Mock()
+
+    monkeypatch.setattr(
+        "quiabo.jobs.run_tesseract_job.apply_async", apply_async
+    )
+
+    monkeypatch.setattr(
+        "quiabo.jobs.calculate_job_size",
+        Mock(side_effect=PermissionError("Permission denied")),
+    )
+
+    response = client.post("/jobs", json={
+        "filelist": str(filelist),
+        "languages": ["eng"],
+    })
+
+    assert response.status_code == 500
+    assert response.json["status"] == "ERROR"
+    assert "Permission denied" in response.json["result"]
+
+    apply_async.assert_not_called()
