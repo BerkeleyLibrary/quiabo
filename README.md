@@ -68,7 +68,9 @@ docker compose exec app python -m mypy --explicit-package-bases quiabo test
 
 `quiabo`'s configuration is handled by environment variables using Flask's
 [`from_prefixed_env()`](https://flask.palletsprojects.com/en/stable/config/#configuring-from-environment-variables) method, using `QUIABO` as the
-prefix. Celery configuration is set using the same method. The following environment variables are supported. The Celery broker and result
+prefix.
+
+Celery and Flask-Caching configuration is set using the same method (using `QUIABO_CELERY` and `QUIABO_CACHE` respectively). The following environment variables are supported. The Celery broker and result
 backend settings are required; OCR retry and throughput settings are optional. Docker Compose
 configures Redis database 1 as the shared cache for the app and worker. Without
 cache configuration, Flask-Caching uses `NullCache` and each request to the
@@ -81,6 +83,7 @@ cache configuration, Flask-Caching uses `NullCache` and each request to the
 | `QUIABO_OCR_MAX_RETRIES` | Maximum number of retries per OCR job (default: `3`) | `5` |
 | `QUIABO_OCR_RETRY_BACKOFF` | Initial retry delay in seconds (default: `30`) | `60` |
 | `QUIABO_OCR_THROUGHPUT_BYTES_PER_SECOND` | Estimated OCR processing throughput in bytes per second per worker (default: `500000`) | `100000` |
+| `QUIABO_CACHE_PREFIX` | Flask-Caching key prefix | `quiabo:cache:` |
 | `QUIABO_CACHE_TYPE` | Flask-Caching backend | `RedisCache` |
 | `QUIABO_CACHE_REDIS_URL` | Shared Redis cache URL for app and workers | `redis://redis:6379/1` |
 
