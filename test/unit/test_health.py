@@ -8,7 +8,6 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy.exc import OperationalError
 
 from quiabo.health import (
-    check_redis_cache,
     check_redis_broker,
     check_postgres,
     check_tesseract,
@@ -19,18 +18,15 @@ from quiabo.health import (
     "unhealthy_checks",
     [
         (),
-        ("redis_cache",),
         ("redis_broker",),
         ("postgres",),
         ("tesseract",),
-        ("redis_cache", "redis_broker"),
-        ("redis_cache", "redis_broker", "postgres", "tesseract"),
+        ("redis_broker", "postgres", "tesseract"),
     ],
 )
 def test_health_default_route(client, unhealthy_checks):
     """Test the healthcheck endpoint with healthy and unhealthy dependencies."""
     checks = (
-        "redis_cache",
         "redis_broker",
         "postgres",
         "tesseract",
@@ -45,12 +41,10 @@ def test_health_default_route(client, unhealthy_checks):
     }
 
     with (
-        patch("quiabo.health.check_redis_cache") as mock_cache,
         patch("quiabo.health.check_redis_broker") as mock_broker,
         patch("quiabo.health.check_postgres") as mock_postgres,
         patch("quiabo.health.check_tesseract") as mock_tesseract,
     ):
-        mock_cache.return_value = expected["redis_cache"]
         mock_broker.return_value = expected["redis_broker"]
         mock_postgres.return_value = expected["postgres"]
         mock_tesseract.return_value = expected["tesseract"]
@@ -69,56 +63,9 @@ def test_health_default_route(client, unhealthy_checks):
             **expected,
         }
 
-        mock_cache.assert_called_once_with()
         mock_broker.assert_called_once_with()
         mock_postgres.assert_called_once_with()
         mock_tesseract.assert_called_once_with()
-
-
-def test_redis_cache_success(app):
-    """Test successful Redis cache healthcheck."""
-    with app.app_context():
-        with patch("quiabo.health.Redis.from_url") as mock_redis:
-            mock_client = mock_redis.return_value.__enter__.return_value
-            mock_client.ping.return_value = True
-
-            result = check_redis_cache()
-
-            assert result["success"] is True
-            assert result["message"] == "Redis cache is responding"
-
-            mock_redis.assert_called_once_with(
-                app.config["CACHE_REDIS_URL"],
-                socket_connect_timeout=2,
-                socket_timeout=2,
-            )
-            mock_client.ping.assert_called_once_with()
-
-
-def test_redis_cache_ping_failure(app):
-    """Test unsuccessful Redis cache ping."""
-    with app.app_context():
-        with patch("quiabo.health.Redis.from_url") as mock_redis:
-            mock_client = mock_redis.return_value.__enter__.return_value
-            mock_client.ping.return_value = False
-
-            result = check_redis_cache()
-
-            assert result["success"] is False
-            assert result["message"] == "Redis cache is not responding"
-
-
-def test_redis_cache_connection_error(app):
-    """Test Redis cache connection failure."""
-    with app.app_context():
-        with patch("quiabo.health.Redis.from_url") as mock_redis:
-            mock_client = mock_redis.return_value.__enter__.return_value
-            mock_client.ping.side_effect = RedisConnectionError("Connection refused")
-
-            result = check_redis_cache()
-
-            assert result["success"] is False
-            assert result["message"] == "Redis cache is not responding"
 
 
 def test_redis_broker_success(app):
@@ -139,6 +86,19 @@ def test_redis_broker_success(app):
                 socket_timeout=2,
             )
             mock_client.ping.assert_called_once_with()
+
+
+def test_redis_broker_ping_failure(app):
+    """Test unsuccessful Redis broker ping."""
+    with app.app_context():
+        with patch("quiabo.health.Redis.from_url") as mock_redis:
+            mock_client = mock_redis.return_value.__enter__.return_value
+            mock_client.ping.return_value = False
+
+            result = check_redis_broker()
+
+            assert result["success"] is False
+            assert result["message"] == "Redis broker is not responding"
 
 
 def test_redis_broker_connection_error(app):

@@ -13,47 +13,6 @@ from sqlalchemy.exc import SQLAlchemyError
 
 bp = Blueprint("health", __name__, url_prefix="/health")
 
-def _check_redis(url: str, name: str) -> dict[str, str | bool]:
-    """Check connectivity to a Redis instance.
-
-    :param url: The Redis connection URL.
-    :type url: str
-    :param name: The descriptive name of the Redis service.
-    :type name: str
-    :return: The Redis healthcheck result.
-    :rtype: dict[str, str | bool]
-    """
-    try:
-        with Redis.from_url(
-            url,
-            socket_connect_timeout=2,
-            socket_timeout=2,
-        ) as client:
-            if client.ping():
-                return {
-                    "message": f"{name} is responding",
-                    "success": True,
-                }
-    except RedisError:
-        pass
-
-    return {
-        "message": f"{name} is not responding",
-        "success": False,
-    }
-
-
-def check_redis_cache() -> dict[str, str | bool]:
-    """Check connectivity to the configured Redis cache.
-
-    :return: The Redis cache healthcheck result.
-    :rtype: dict[str, str | bool]
-    """
-    return _check_redis(
-        current_app.config["CACHE_REDIS_URL"],
-        "Redis cache",
-    )
-
 
 def check_redis_broker() -> dict[str, str | bool]:
     """Check connectivity to the configured Redis broker.
@@ -61,11 +20,24 @@ def check_redis_broker() -> dict[str, str | bool]:
     :return: The Redis broker healthcheck result.
     :rtype: dict[str, str | bool]
     """
+    try:
+        with Redis.from_url(
+            current_app.config["CELERY"]["broker_url"],
+            socket_connect_timeout=2,
+            socket_timeout=2,
+        ) as client:
+            if client.ping():
+                return {
+                    "message": "Redis broker is responding",
+                    "success": True,
+                }
+    except RedisError:
+        pass
 
-    return _check_redis(
-        current_app.config["CELERY"]["broker_url"],
-        "Redis broker",
-    )
+    return {
+        "message": "Redis broker is not responding",
+        "success": False,
+    }
 
 
 def check_postgres() -> dict[str, str | bool]:
@@ -134,7 +106,6 @@ def default() -> tuple[dict[str, dict[str, str | bool]], int]:
     """
     results: dict[str, dict[str, str | bool]] = {
         "default": {"message": "Application is running", "success": True},
-        "redis_cache": check_redis_cache(),
         "redis_broker": check_redis_broker(),
         "postgres": check_postgres(),
         "tesseract": check_tesseract(),
