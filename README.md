@@ -66,7 +66,7 @@ docker compose exec app python -m mypy --explicit-package-bases quiabo test
 
 ## Configuration
 
-`quiabo`'s configuration is handled by environment variables using Flask's
+`quiabo`'s configuration is mostly handled by environment variables using Flask's
 [`from_prefixed_env()`](https://flask.palletsprojects.com/en/stable/config/#configuring-from-environment-variables) method, using `QUIABO` as the
 prefix.
 
@@ -76,8 +76,11 @@ configures Redis database 1 as the shared cache for the app and worker. Without
 cache configuration, Flask-Caching uses `NullCache` and each request to the
 `/languages` endpoint re-discovers installed languages.
 
+### Environment variables
+
 | Environment variable | Purpose | Example |
 | -------------------- | ------- | ------- |
+| `OMP_THREAD_LIMIT` | Limit the number of OpenMP threads used by Tesseract (may improve performance if running multiple concurrent jobs on one worker) | `1` |
 | `QUIABO_CELERY__broker_url` | Connection URL for the Celery broker (e.g. Redis) | `redis://redis:6379` |
 | `QUIABO_CELERY__result_backend` | SQLAlchemy connection URL for the Celery result backend (e.g. Postgres) | `db+postgresql://postgres:postgres@db:5432/quiabo` |
 | `QUIABO_OCR_MAX_RETRIES` | Maximum number of retries per OCR job (default: `3`) | `5` |
