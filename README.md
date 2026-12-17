@@ -147,3 +147,24 @@ Each OCR task attempt creates an `ocr_job_finished` event with the following fie
 The `queue_wait_seconds` metric is calculated using a UTC timestamp attached when the job is submitted. If the timestamp is missing or invalid, the metric is `null` and OCR processing continues normally.
 
 Performance metrics are emitted for successful, failed and retried tasks. These structured events can be queried and aggregated in CloudWatch Logs Insights to analyze processing times, queue delays, worker activity, and failures.
+
+## Healthcheck
+
+Quiabo provides a `/health` endpoint that checks the availability of the application and its dependencies:
+
+- `default`: Confirms the application is running.
+- `redis_broker`: Checks connectivity to the Celery message broker.
+- `postgres`: Checks connectivity to the PostgreSQL Celery result backend.
+- `tesseract`: Confirms the Tesseract executable is available and can be executed.
+
+Each healthcheck returns a message and a boolean indicating whether the check was successful.
+
+The endpoint returns HTTP 200 (OK) when all checks succeed, or HTTP 503 (Service Unavailable) when one or more checks fail. All checks are performed regardless of individual failures.
+
+The Redis cache is not included in the healthcheck because it is an optional service.
+
+To check the health of a locally running instance:
+
+```bash
+curl -i http://localhost:8000/health
+```
