@@ -116,7 +116,12 @@ requested languages before running OCR.
 
 ## OCR Job Estimation
 
-Successful job submissions (`POST /jobs`) include an `estimated_completion_at` property containing an ISO 8601 UTC timestamp representing the estimated completion time of the OCR job.
+Successful job submissions (`POST /jobs`) return `submitted_at` and
+`estimated_processing_seconds`. The legacy `estimated_completion_at` is the
+submission timestamp plus the processing estimate and excludes queue wait.
+`GET /jobs/{job_id}` also returns `started_at` once a worker enters the task.
+The first start stays fixed across Celery retries. Timestamps are ISO 8601 UTC.
+Use a shared Redis cache for this metadata, which expires after seven days.
 
 The estimated processing duration is calculated by dividing the total size in bytes of the images referenced in the input filelist by the configured OCR throughput.
 
