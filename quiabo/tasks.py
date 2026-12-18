@@ -24,6 +24,8 @@ from pytesseract.pytesseract import (
 
 from quiabo.cache import LANGUAGES_CACHE_KEY, cache
 
+from quiabo.job_timing import record_start
+
 logger = get_task_logger(__name__)
 
 
@@ -125,6 +127,7 @@ def run_tesseract_job(
     """Run Tesseract over the files listed in filelist and write output PDF."""
 
     started = time.perf_counter()
+    started_at = datetime.now(timezone.utc)
     queue_wait_seconds = None
     submitted_at = (self.request.headers or {}).get("submitted_at")
 
@@ -134,10 +137,13 @@ def run_tesseract_job(
             if submitted.utcoffset() is None:
                 raise ValueError("Submission timestamp has no timezone")
 
+            if self.request.id is not None:
+                record_start(self.request.id, started_at)
+
             queue_wait_seconds = max(
                 0.0,
                 round(
-                    (datetime.now(timezone.utc) - submitted).total_seconds(),
+                    (started_at - submitted).total_seconds(),
                     3,
                 ),
             )

@@ -6,6 +6,8 @@ from unittest.mock import Mock
 
 import pytest
 
+from quiabo.job_timing import get_timing, record_start
+
 
 def test_create_job(client, tmp_path, monkeypatch):
     """POST /jobs returns an accepted response with an estimated completion time."""
@@ -44,6 +46,7 @@ def test_create_job(client, tmp_path, monkeypatch):
 
     call_kwargs = apply_async.call_args.kwargs
 
+    assert call_kwargs["task_id"]
     assert call_kwargs["args"] == [str(filelist), ["eng"]]
     assert call_kwargs["kwargs"] == {
         "correlation_id": "mokelumne-test-123",
@@ -57,14 +60,32 @@ def test_create_job(client, tmp_path, monkeypatch):
     assert submitted_at <= datetime.now(timezone.utc)
 
     assert response.status_code == 202
+    with client.application.app_context():
+        job_id = call_kwargs["task_id"]
+        assert get_timing(job_id)["started_at"] is None
+        first_start = submitted_at + timedelta(seconds=4)
+        record_start(job_id, first_start)
+        record_start(job_id, first_start + timedelta(seconds=2))
+        assert get_timing(job_id)["started_at"] == first_start.isoformat()
+    result = Mock(state="SUCCESS", date_done=first_start + timedelta(seconds=3))
+    result.result = {"output_path": "/fixture/result.pdf"}
+    monkeypatch.setattr("quiabo.jobs.AsyncResult", Mock(return_value=result))
+    status = client.get(f"/jobs/{job_id}").json
+    assert status["status"] == "SUCCESS"
+    assert status["submitted_at"] == submitted_at.isoformat()
+    assert status["started_at"] == first_start.isoformat()
+    assert status["estimated_processing_seconds"] == 3.0
 
     expected_completion = submitted_at + timedelta(seconds=3)
 
     assert response.json == {
-        "job_id": "12345",
+        "job_id": job_id,
         "status": "PENDING",
-        "job_status": "/jobs/12345",
+        "job_status": f"/jobs/{job_id}",
         "estimated_completion_at": expected_completion.isoformat(),
+        "submitted_at": submitted_at.isoformat(),
+        "started_at": None,
+        "estimated_processing_seconds": 3.0,
     }
 
 

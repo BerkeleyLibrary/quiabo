@@ -3,11 +3,13 @@
 import traceback
 from datetime import datetime, timezone
 from pathlib import Path
+from uuid import uuid4
 
 from celery.result import AsyncResult
 from flask import Blueprint, current_app, request
 
 from quiabo.estimation import calculate_job_size, estimate_completion_at
+from quiabo.job_timing import get_timing, save_submission
 from quiabo.tasks import run_tesseract_job, validate_language_input
 
 bp = Blueprint("jobs", __name__, url_prefix="/jobs")
@@ -53,7 +55,13 @@ def create_job():
             submitted_at,
         )
 
-        celery_result = run_tesseract_job.apply_async(
+        job_id = str(uuid4())
+        estimate = job_size / throughput
+        if not save_submission(job_id, submitted_at, estimate):
+            raise RuntimeError("Could not save OCR job timing")
+
+        run_tesseract_job.apply_async(
+            task_id=job_id,
             args=[job["filelist"], job["languages"]],
             kwargs={"correlation_id": job.get("correlation_id")},
             headers={"submitted_at": submitted_at.isoformat()},
@@ -62,10 +70,13 @@ def create_job():
         return _error_response(error, 500)
 
     return {
-        "job_id": celery_result.id,
+        "job_id": job_id,
         "status": "PENDING",
-        "job_status": f"/jobs/{celery_result.id}",
+        "job_status": f"/jobs/{job_id}",
         "estimated_completion_at": estimated_completion_at.isoformat(),
+        "submitted_at": submitted_at.isoformat(),
+        "started_at": None,
+        "estimated_processing_seconds": estimate,
     }, 202
 
 
@@ -77,6 +88,7 @@ def get_job(job_id: str):
     response = {
         "id": job_id,
         "status": celery_result.state,
+        **get_timing(job_id),
     }
 
     if celery_result.state == "SUCCESS":
